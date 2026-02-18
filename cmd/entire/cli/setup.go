@@ -1070,11 +1070,12 @@ func runUninstall(w, errW io.Writer, force bool) error {
 	gitHooksInstalled := strategy.IsGitHookInstalled()
 	claudeHooksInstalled := checkClaudeCodeHooksInstalled()
 	geminiHooksInstalled := checkGeminiCLIHooksInstalled()
+	piHooksInstalled := checkPiHooksInstalled()
 	entireDirExists := checkEntireDirExists()
 
 	// Check if there's anything to uninstall
 	if !entireDirExists && !gitHooksInstalled && sessionStateCount == 0 &&
-		shadowBranchCount == 0 && !claudeHooksInstalled && !geminiHooksInstalled {
+		shadowBranchCount == 0 && !claudeHooksInstalled && !geminiHooksInstalled && !piHooksInstalled {
 		fmt.Fprintln(w, "Entire is not installed in this repository.")
 		return nil
 	}
@@ -1094,13 +1095,18 @@ func runUninstall(w, errW io.Writer, force bool) error {
 		if shadowBranchCount > 0 {
 			fmt.Fprintf(w, "  - Shadow branches (%d)\n", shadowBranchCount)
 		}
-		switch {
-		case claudeHooksInstalled && geminiHooksInstalled:
-			fmt.Fprintln(w, "  - Agent hooks (Claude Code, Gemini CLI)")
-		case claudeHooksInstalled:
-			fmt.Fprintln(w, "  - Agent hooks (Claude Code)")
-		case geminiHooksInstalled:
-			fmt.Fprintln(w, "  - Agent hooks (Gemini CLI)")
+		var installedAgentNames []string
+		if claudeHooksInstalled {
+			installedAgentNames = append(installedAgentNames, "Claude Code")
+		}
+		if geminiHooksInstalled {
+			installedAgentNames = append(installedAgentNames, "Gemini CLI")
+		}
+		if piHooksInstalled {
+			installedAgentNames = append(installedAgentNames, "pi")
+		}
+		if len(installedAgentNames) > 0 {
+			fmt.Fprintf(w, "  - Agent hooks (%s)\n", strings.Join(installedAgentNames, ", "))
 		}
 		fmt.Fprintln(w)
 
@@ -1215,6 +1221,19 @@ func checkGeminiCLIHooksInstalled() bool {
 	return hookAgent.AreHooksInstalled()
 }
 
+// checkPiHooksInstalled checks if pi hooks are installed.
+func checkPiHooksInstalled() bool {
+	ag, err := agent.Get(agent.AgentNamePi)
+	if err != nil {
+		return false
+	}
+	hookAgent, ok := ag.(agent.HookSupport)
+	if !ok {
+		return false
+	}
+	return hookAgent.AreHooksInstalled()
+}
+
 // checkEntireDirExists checks if the .entire directory exists.
 func checkEntireDirExists() bool {
 	entireDirAbs, err := paths.AbsPath(paths.EntireDir)
@@ -1251,6 +1270,19 @@ func removeAgentHooks(w io.Writer) error {
 				errs = append(errs, err)
 			} else if wasInstalled {
 				fmt.Fprintln(w, "  Removed Gemini CLI hooks")
+			}
+		}
+	}
+
+	// Remove pi hooks
+	piAgent, err := agent.Get(agent.AgentNamePi)
+	if err == nil {
+		if hookAgent, ok := piAgent.(agent.HookSupport); ok {
+			wasInstalled := hookAgent.AreHooksInstalled()
+			if err := hookAgent.UninstallHooks(); err != nil {
+				errs = append(errs, err)
+			} else if wasInstalled {
+				fmt.Fprintln(w, "  Removed pi hooks")
 			}
 		}
 	}
